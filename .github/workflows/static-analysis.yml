@@ -1,0 +1,94 @@
+name: Static Analysis
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install black flake8 flake8-cognitive-complexity pyrefly vulture bandit pytest
+
+      - name: Init report
+        run: |
+          mkdir -p reports
+          echo "# Static Analysis Report" > reports/report.md
+          echo "" >> reports/report.md
+          echo "Commit: \`${GITHUB_SHA}\`" >> reports/report.md
+
+      - name: 1. black
+        run: |
+          set -o pipefail
+          {
+            echo ""; echo "## 1. black"; echo '```'
+          } >> reports/report.md
+          black --check --diff src 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 2. flake8
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 2. flake8"; echo '```'; } >> reports/report.md
+          flake8 src --extend-ignore=CCR001 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 3. cognitive complexity
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 3. flake8-cognitive-complexity"; echo '```'; } >> reports/report.md
+          flake8 src --select=CCR001 --max-cognitive-complexity=7 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 4. pyrefly
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 4. pyrefly"; echo '```'; } >> reports/report.md
+          pyrefly check 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 5. vulture
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 5. vulture"; echo '```'; } >> reports/report.md
+          vulture src vulture_whitelist.py 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 6. bandit
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 6. bandit"; echo '```'; } >> reports/report.md
+          bandit -r src 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: 7. pytest
+        run: |
+          set -o pipefail
+          { echo ""; echo "## 7. pytest"; echo '```'; } >> reports/report.md
+          pytest 2>&1 | tee -a reports/report.md
+          echo '```' >> reports/report.md
+
+      - name: Publish report to job summary
+        if: always()
+        run: cat reports/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis-report
+          path: reports/report.md
